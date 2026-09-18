@@ -7,4 +7,4 @@ DOMAIN = "airtouch2plus"
 # from other controllers (wall panel, official app) are not always pushed
 # reliably, leaving Home Assistant's cached state stale. To compensate, we
 # periodically re-request full status as a safety net.
-POLL_INTERVAL_SECONDS = 30
+POLL_INTERVAL_SECONDS = 10
