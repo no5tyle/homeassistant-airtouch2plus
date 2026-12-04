@@ -5,8 +5,13 @@ from typing import Any, final
 
 from airtouch2.at2plus import At2PlusGroup
 
-from homeassistant.components.fan import FanEntity, FanEntityFeature
-from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.components.cover import (
+    ATTR_POSITION,
+    CoverDeviceClass,
+    CoverEntity,
+    CoverEntityFeature,
+)
+from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import DOMAIN
 
@@ -14,11 +19,11 @@ _LOGGER = logging.getLogger(__name__)
 
 
 @final
-class AirTouch2PlusGroupEntity(FanEntity):
-    """Representation of an AirTouch 2+ zone."""
+class AirTouch2PlusGroupEntity(CoverEntity):
+    """Representation of an AirTouch 2+ zone damper."""
 
     def __init__(self, group: At2PlusGroup, instance: str) -> None:
-        """Initialize the fan entity."""
+        """Initialize the zone damper entity."""
         self._group = group
         self._instance = instance
 
@@ -26,6 +31,12 @@ class AirTouch2PlusGroupEntity(FanEntity):
     # Entity attributes:
     #
     _attr_should_poll: bool = False
+    _attr_device_class: CoverDeviceClass = CoverDeviceClass.DAMPER
+    _attr_supported_features: CoverEntityFeature = (
+        CoverEntityFeature.OPEN
+        | CoverEntityFeature.CLOSE
+        | CoverEntityFeature.SET_POSITION
+    )
 
     #
     # Entity overrides:
@@ -62,41 +73,33 @@ class AirTouch2PlusGroupEntity(FanEntity):
         self.async_on_remove(self._group.add_callback(self.async_write_ha_state))
 
     #
-    # FanEntity overrides
+    # CoverEntity overrides
     #
 
     @property
-    def is_on(self):
-        """Return if group is on."""
-        return self._group.is_on()
+    def is_closed(self) -> bool:
+        """Return if the zone is off (damper closed)."""
+        return not self._group.is_on()
 
     @property
-    def percentage(self) -> int:
-        """Return current percentage of the group damper."""
-        return self._group.status.damp
+    def current_cover_position(self) -> int:
+        """Return how far the zone damper is open, 0 when the zone is off."""
+        return self._group.status.damp if self._group.is_on() else 0
 
-    @property
-    def supported_features(self) -> FanEntityFeature:
-        """Fan supported features."""
-        return (
-            FanEntityFeature.TURN_ON
-            | FanEntityFeature.TURN_OFF
-            | FanEntityFeature.SET_SPEED
-        )
+    async def async_open_cover(self, **kwargs: Any) -> None:
+        """Turn the zone on at its last damper setting."""
+        await self._group.turn_on()
 
-    async def async_turn_on(
-        self,
-        percentage: int | None = None,
-        preset_mode: str | None = None,
-        **kwargs: Any,
-    ) -> None:
-        """Turn on the group."""
-        await self._group.turn_on(percentage)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Turn off the group."""
+    async def async_close_cover(self, **kwargs: Any) -> None:
+        """Turn the zone off."""
         await self._group.turn_off()
 
-    async def async_set_percentage(self, percentage: int) -> None:
-        """Set the speed percentage of the group damper."""
-        await self._group.set_damp(percentage)
+    async def async_set_cover_position(self, **kwargs: Any) -> None:
+        """Set the zone damper position; 0 turns the zone off."""
+        position: int = kwargs[ATTR_POSITION]
+        if position == 0:
+            await self._group.turn_off()
+        elif not self._group.is_on():
+            await self._group.turn_on(position)
+        else:
+            await self._group.set_damp(position)

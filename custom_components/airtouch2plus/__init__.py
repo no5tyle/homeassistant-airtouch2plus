@@ -12,12 +12,26 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .const import DOMAIN
 
-PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.FAN]
+PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.COVER]
+
+
+@callback
+def _async_remove_legacy_fan_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove zone entities left over from when zones were fans.
+
+    Zones are now damper covers; the old fan entities would otherwise stay
+    in the entity registry as unavailable.
+    """
+    ent_reg = er.async_get(hass)
+    for reg_entry in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if reg_entry.domain == Platform.FAN:
+            ent_reg.async_remove(reg_entry.entity_id)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up airtouch2 from a config entry."""
 
+    _async_remove_legacy_fan_entities(hass, entry)
     hass.data.setdefault(DOMAIN, {})
     client = At2PlusClient(entry.data[CONF_HOST])
     if not await client.connect():
