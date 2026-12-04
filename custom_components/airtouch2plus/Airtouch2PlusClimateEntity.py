@@ -2,9 +2,10 @@
 
 from typing import final
 
-from airtouch2.at2plus import AcMode, At2PlusAircon
+from airtouch2.at2plus import At2PlusAircon
 
 from homeassistant.components.climate import (
+    ATTR_HVAC_MODE,
     ClimateEntity,
     ClimateEntityFeature,
     HVACMode,
@@ -130,9 +131,13 @@ class Airtouch2PlusClimateEntity(ClimateEntity):
         return []
 
     async def async_set_temperature(self, **kwargs) -> None:
-        """Set new target temperature."""
-        temp = float(kwargs.get(ATTR_TEMPERATURE, 0))
-        await self._ac.set_setpoint(temp)
+        """Set new target temperature, and the HVAC mode when one is given."""
+        if (hvac_mode := kwargs.get(ATTR_HVAC_MODE)) is not None:
+            await self.async_set_hvac_mode(hvac_mode)
+        if (temp := kwargs.get(ATTR_TEMPERATURE)) is not None:
+            # The AirTouch 2+ accepts a setpoint in any mode (and while off);
+            # it is kept and used when the AC next heats or cools.
+            await self._ac.set_setpoint(float(temp))
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set new target fan mode."""
@@ -158,17 +163,15 @@ class Airtouch2PlusClimateEntity(ClimateEntity):
 
     @property
     def supported_features(self) -> ClimateEntityFeature:
-        """Return the list of supported features."""
-        # TODO: Verify this with someone with the system.
-        mode: AcMode = self._ac.status.mode
+        """Return the list of supported features.
 
-        if mode == AcMode.DRY:
-            # only because there's no ClimateEntityFeature.NONE
-            return ClimateEntityFeature.TARGET_TEMPERATURE
-
-        if mode == AcMode.FAN:
-            return ClimateEntityFeature.FAN_MODE
-
+        The AirTouch 2+ accepts power, mode, fan speed and setpoint changes
+        whatever mode the AC is in (setpoint changes are independent of mode
+        in the control message), so all of them are always advertised. Hiding
+        the setpoint in fan-only or dry mode (as before) stopped automations
+        and dashboards from pre-setting the temperature for the next
+        heat/cool run.
+        """
         return (
             ClimateEntityFeature.TURN_OFF
             | ClimateEntityFeature.TURN_ON
